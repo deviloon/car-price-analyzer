@@ -3,12 +3,18 @@ import pandas as pd
 import os
 import plotly.graph_objects as go
 from datetime import datetime, date
+from pathlib import Path
 from src.shap_utils import get_shap
 from src.feature_eng import create_features
 from src.llm_parser import parse_car_description
 from src.predict import DEFAULT_MODEL_PATH, load_model, load_interval_models, predict_price, load_market_coefficient, apply_market_coefficient
 
 st.set_page_config(page_title='Оценка стоимости авто', page_icon="🚗", layout='wide')
+
+# Типографика живёт в отдельном файле: удалите style.css, чтобы вернуть прежний вид.
+_css_path = Path(__file__).resolve().parent / ".streamlit" / "style.css"
+if _css_path.exists():
+    st.markdown(f"<style>{_css_path.read_text(encoding='utf-8')}</style>", unsafe_allow_html=True)
 
 @st.cache_resource
 def init_model():
@@ -37,13 +43,33 @@ if 'car_data' not in st.session_state:
 if "llm_fields" not in st.session_state:
     st.session_state.llm_fields = [] # Здесь будем хранить ключи, которые нашел ИИ
 
+# Unknown остаётся категорией модели, в интерфейсе показываем «Неизвестно».
+UNKNOWN_UI = "Неизвестно"
+UNKNOWN_MODEL = "Unknown"
+_display_to_raw = {}
+
+def show_value(value):
+    """Показать значение с заглавной буквы, пустое и Unknown заменить на «Неизвестно»."""
+    raw = "" if value is None else str(value)
+    if raw.strip().lower() in ("", "unknown", "none", "null", "nan"):
+        text = UNKNOWN_UI
+    else:
+        text = raw[:1].upper() + raw[1:]
+    if text != raw:
+        _display_to_raw[text] = raw
+    return text
+
+def raw_value(value):
+    """Вернуть исходное значение поля, которое ушло бы в модель до показа."""
+    return _display_to_raw.get(value, value)
+
 # Функция для подсветки названий полей
 def get_label(key, base_name):
     if key in st.session_state.car_data:
         val = st.session_state.car_data[key]
         
         # Список значений, которые считаются "ИИ ничего не нашел"
-        invalid_values = [None, "", "Unknown", "unknown", "null", "nan", "None"]
+        invalid_values = [None, "", UNKNOWN_MODEL, "unknown", UNKNOWN_UI, "null", "nan", "None"]
         
         # Подсвечиваем ЗВЕЗДОЧКОЙ только если ИИ действительно нашел реальное значение
         if val not in invalid_values:
@@ -53,6 +79,7 @@ def get_label(key, base_name):
 
 st.title('Оценка стоимости автомобиля')
 st.write('Введите параметры автомобиля, чтобы узнать его примерную рыночную стоимость.')
+st.markdown('<p class="disclaimer">Оценка ориентировочная. Диагностика и проверка истории всё равно нужны.</p>', unsafe_allow_html=True)
 
 with st.expander('Шаг 1: Автозаполнение формы с помощью ИИ', expanded=True):
     user_description = st.text_area(
@@ -87,8 +114,8 @@ cd = st.session_state.car_data
 col1, col2, col3, col4 = st.columns(4)
 
 with col1:
-    brand = st.text_input(get_label("brand", "Марка"), value=cd.get("brand", "lada"))
-    car_name = st.text_input(get_label("car_name", "Название машины"), value=cd.get("car_name", "Лада Гранта"))
+    brand = st.text_input(get_label("brand", "Марка"), value=show_value(cd.get("brand", "lada")))
+    car_name = st.text_input(get_label("car_name", "Название машины"), value=show_value(cd.get("car_name", "Лада Гранта")))
     
     init_year = int(cd.get("year", 2015)) if cd.get("year") else 2015
     year = st.number_input(get_label("year", "Год выпуска"), max_value=2025, value=init_year, step=1)
@@ -101,9 +128,11 @@ with col1:
         st.warning('Внимание! Модель плохо предсказывает цену автомобилей с таким пробегом. Будьте внимательны и учтите, что предсказанная цена будет менее точна, чем обычно.')
         
     eng_types = ['бензин', 'дизель', 'электро', 'газ', 'газ/бензин', 'ГБО']
+    eng_labels = ['Бензин', 'Дизель', 'Электро', 'Газ', 'Газ/Бензин', 'ГБО']
     parsed_eng = str(cd.get("engine_type", "бензин")).lower()
     eng_idx = eng_types.index(parsed_eng) if parsed_eng in eng_types else 0
-    engine_type = st.selectbox(get_label("engine_type", "Тип двигателя"), eng_types, index=eng_idx)
+    eng_label = st.selectbox(get_label("engine_type", "Тип двигателя"), eng_labels, index=eng_idx)
+    engine_type = eng_types[eng_labels.index(eng_label)]
 
 with col2:
     init_power = int(cd.get("power", 87)) if cd.get("power") else 87
@@ -118,21 +147,24 @@ with col2:
     owner = st.selectbox(get_label("owner", "Владелец"), owner_types, index=owner_idx)
 
     init_rest = int(cd.get("restyling")) if cd.get("restyling") and str(cd.get("restyling")).isdigit() else 1
-    restyling = st.number_input(get_label("restyling", "Рестайлинг"), value=init_rest, step=1, min_value=0)
+    restyling = st.number_input(get_label("restyling", "Рестайлинг"), value=init_rest, step=1, min_value=0, help="0 или 1. Если значение неизвестно, оставьте 1.")
     
     init_gen = int(cd.get("generation")) if cd.get("generation") and str(cd.get("generation")).isdigit() else 1
-    generation = st.number_input(get_label("generation", "Поколение"), value=init_gen, step=1, min_value=0)
+    generation = st.number_input(get_label("generation", "Поколение"), value=init_gen, step=1, min_value=0, help="Поколение модели. Редкие и несуществующие сочетания расширяют диапазон цены.")
 
 with col3:
     trans_types = ['АКПП', 'МКПП', 'CVT', 'РКПП', 'редуктор']
+    trans_labels = ['АКПП', 'МКПП', 'CVT', 'РКПП', 'Редуктор']
     parsed_trans = str(cd.get("transmission", "МКПП")).upper()
     if "АВТОМАТ" in parsed_trans: parsed_trans = "АКПП"
     elif "МЕХАНИКА" in parsed_trans: parsed_trans = "МКПП"
     elif "ВАРИАТОР" in parsed_trans: parsed_trans = "CVT"
     elif "РОБОТ" in parsed_trans: parsed_trans = "РКПП"
     trans_idx = trans_types.index(parsed_trans) if parsed_trans in trans_types else 0
-    transmission = st.selectbox(get_label("transmission", "Коробка передач"), trans_types, index=trans_idx)
+    trans_label = st.selectbox(get_label("transmission", "Коробка передач"), trans_labels, index=trans_idx)
+    transmission = trans_types[trans_labels.index(trans_label)]
     drive_types = ['передний', 'задний', '4WD', 'двигатель посередине (MID)']
+    drive_labels = ['Передний', 'Задний', '4WD', 'Двигатель посередине (MID)']
     parsed_drive = str(cd.get("drive_type", "передний")).lower()
     if "полн" in parsed_drive or "4wd" in parsed_drive or "4x4" in parsed_drive:
         drive_idx = 2
@@ -142,20 +174,23 @@ with col3:
         drive_idx = 3
     else:
         drive_idx = 0
-    drive_type = st.selectbox(get_label("drive_type", "Привод"), drive_types, index=drive_idx)
+    drive_label = st.selectbox(get_label("drive_type", "Привод"), drive_labels, index=drive_idx)
+    drive_type = drive_types[drive_labels.index(drive_label)]
     
-    equipment = st.text_input(get_label("equipment", "Комплектация"), value=cd.get("equipment", "Unknown"))
-    region = st.text_input(get_label("region", "Регион"), value=cd.get("region", "Unknown"))
-    special_marks = st.text_input(get_label("special_marks", "Особые отметки (негативные)"), value=cd.get("special_marks", 'нет'))
+    equipment = st.text_input(get_label("equipment", "Комплектация"), value=show_value(cd.get("equipment", UNKNOWN_MODEL)))
+    region = st.text_input(get_label("region", "Регион"), value=show_value(cd.get("region", UNKNOWN_MODEL)))
+    special_marks = st.text_input(get_label("special_marks", "Особые отметки (негативные)"), value=show_value(cd.get("special_marks", 'нет')), help="Только повреждения и проблемы. Если их нет, оставьте «Нет».")
 
 with col4:
     steering_types = ['левый', 'правый']
+    steering_labels = ['Левый', 'Правый']
     parsed_wheel = str(cd.get("steering_wheel", "левый")).lower()
     wheel_idx = 1 if "прав" in parsed_wheel else 0
-    steering_wheel = st.selectbox(get_label("steering_wheel", "Руль"), steering_types, index=wheel_idx)
+    wheel_label = st.selectbox(get_label("steering_wheel", "Руль"), steering_labels, index=wheel_idx)
+    steering_wheel = steering_types[steering_labels.index(wheel_label)]
 
     parsed_color = str(cd.get("color", "черный")).replace("ё", "е").lower()
-    color = st.text_input(get_label("color", "Цвет (вводите через букву \"е\", не \"ё\")"), value=parsed_color)
+    color = st.text_input(get_label("color", "Цвет"), value=show_value(parsed_color))
     
     owners_list = ['1', '2', '3', '4 и более']
     parsed_owners = str(cd.get("owners_count", "1"))
@@ -168,10 +203,10 @@ with col4:
             init_date = datetime.strptime(str(cd.get("ad_date")), "%Y-%m-%d").date()
         except Exception:
             pass
-    ad_date = st.date_input(get_label("ad_date", "Дата размещения объявления"), value=init_date, max_value=date.today(), min_value=date(1999, 1, 1))
+    ad_date = st.date_input(get_label("ad_date", "Дата размещения объявления"), value=init_date, max_value=date.today(), min_value=date(1999, 1, 1), format="DD.MM.YYYY", help="Нужна только для справки. Модель видит фиксированный 2025 год, сдвиг рынка учитывается рыночной поправкой.")
     
     parsed_body = str(cd.get("body_type", "седан"))
-    body_type = st.text_input(get_label("body_type", "Тип кузова (вводите с маленькой буквы)"), value=parsed_body)
+    body_type = st.text_input(get_label("body_type", "Тип кузова"), value=show_value(parsed_body))
 st.markdown("---")
 st.subheader('Дополнительно (необязательно)')
 user_role = st.radio("Кто вы:", ["Я покупатель", "Я продавец"], horizontal=True)
@@ -185,29 +220,30 @@ user_target_price = st.number_input(
 
 
 st.markdown("---")
-if st.button("Рассчитать цену и влияние факторов", width='content'):
+if st.button("Рассчитать цену и влияние факторов", width='content', type="primary"):
+    st.subheader("Шаг 3: Результат оценки")
     st.session_state.llm_fields = []
     raw_data = {
-        "Марка": [brand],
-        "Название машины": [car_name],
+        "Марка": [raw_value(brand)],
+        "Название машины": [raw_value(car_name)],
         "Год": [year],
         "Пробег": [mileage],
-        "Тип двигателя": [engine_type],
+        "Тип двигателя": [raw_value(engine_type)],
         "Мощность": [power],
         "Объем двигателя": [engine_vol],
         "Владелец": [owner],
         "Рестайлинг": [restyling],
         "Поколение": [generation],
-        "Коробка передач": [transmission],
-        "Привод": [drive_type],
-        "Комплектация": [equipment],
-        "Регион": [region],
-        "Особые отметки": [special_marks],
-        "Руль": [steering_wheel],
-        "Цвет": [color],
+        "Коробка передач": [raw_value(transmission)],
+        "Привод": [raw_value(drive_type)],
+        "Комплектация": [raw_value(equipment)],
+        "Регион": [raw_value(region)],
+        "Особые отметки": [raw_value(special_marks)],
+        "Руль": [raw_value(steering_wheel)],
+        "Цвет": [raw_value(color)],
         "Владельцы": [owners_count],
         "Дата размещения объявления": [ad_date],
-        "Тип кузова": [body_type]
+        "Тип кузова": [raw_value(body_type)]
     }
     df_raw = pd.DataFrame(raw_data)
     df_prepared = create_features(df_raw)
@@ -217,24 +253,30 @@ if st.button("Рассчитать цену и влияние факторов",
 
     price_str = f"{result['price']:,}".replace(",", " ") + " ₽"
     st.success("Расчет успешно завершен!")
-    st.metric(label="Рекомендуемая цена", value=price_str)
-    st.caption(
-        f"Реалистичный диапазон ({result['coverage_percent']}%): "
-        f"{result['lower_bound']:,} – {result['upper_bound']:,} ₽".replace(",", " ")
-    )
-    if market_coef:
-        computed = market_coef["computed_at"][:10]
-        n = f"{market_coef['n_listings']:,}".replace(",", " ")
-        st.caption(f"Учтена рыночная поправка ×{market_coef['k']:.2f} на {computed} — по {n} свежим объявлениям drom.ru.")
+    with st.container(border=True):
+        st.metric(label="Рекомендуемая цена", value=price_str)
+        range_lower = f"{result['lower_bound']:,}".replace(",", " ")
+        range_upper = f"{result['upper_bound']:,}".replace(",", " ")
 
-    rel_width = (result['upper_bound'] - result['lower_bound']) / result['price']
-    if rel_width < 0.45:
-        tier_text = "высокая — похожие автомобили продаются по близким ценам, оценке можно доверять"
-    elif rel_width <= 0.85:
-        tier_text = "средняя — похожие автомобили продаются по заметно разным ценам, реальная цена может отличаться от оценки"
-    else:
-        tier_text = "низкая — похожие автомобили продаются по очень разным ценам, итог во многом решают состояние и осмотр"
-    st.caption(f"Точность оценки: {tier_text}.")
+        rel_width = (result['upper_bound'] - result['lower_bound']) / result['price']
+        if rel_width < 0.45:
+            tier_label = "Высокая"
+            tier_text = "Похожие автомобили продаются по близким ценам, оценке можно доверять"
+        elif rel_width <= 0.85:
+            tier_label = "Средняя"
+            tier_text = "Похожие автомобили продаются по заметно разным ценам, реальная цена может отличаться от оценки"
+        else:
+            tier_label = "Низкая"
+            tier_text = "Похожие автомобили продаются по очень разным ценам, итог во многом решают состояние и осмотр"
+        tier_class = {"Высокая": "tier-high", "Средняя": "tier-medium", "Низкая": "tier-low"}[tier_label]
+        tier_detail = tier_text[:1].lower() + tier_text[1:]
+        st.markdown(
+            f'<p class="range-line"><b>Реалистичный диапазон ({result["coverage_percent"]}%):</b> '
+            f'{range_lower} – {range_upper} ₽</p>'
+            f'<p class="tier-line"><span class="tier-pill {tier_class}">Точность {tier_label.lower()}</span>'
+            f': {tier_detail}</p>',
+            unsafe_allow_html=True,
+        )
 
     if result['price'] < 150000:
         st.warning(
@@ -332,6 +374,8 @@ if st.button("Рассчитать цену и влияние факторов",
             
             fig.update_layout(
                 title="Формирование цены по категориям факторов",
+                title_font_size=20,
+                font=dict(size=15),
                 showlegend=False,
                 margin=dict(l=10, r=10, t=40, b=10),
                 height=420

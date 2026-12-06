@@ -1,0 +1,106 @@
+div[data-testid="stAppViewContainer"] {
+    font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+[data-testid="stWidgetLabel"] p,
+[data-testid="stWidgetLabel"] label {
+    font-size: 16px !important;
+    line-height: 1.4;
+    font-weight: 600;
+}
+
+[data-testid="stTextInput"] input,
+[data-testid="stTextArea"] textarea,
+[data-testid="stNumberInput"] input,
+[data-testid="stDateInput"] input,
+[data-testid="stSelectbox"] [data-baseweb="select"] > div {
+    font-size: 17px !important;
+}
+
+[data-testid="stTextArea"] textarea {
+    min-height: 120px;
+}
+
+[data-testid="stButton"] button,
+button[kind="secondary"] {
+    font-size: 16px !important;
+    padding: 0.55em 1.1em !important;
+}
+
+[data-testid="stMetricValue"] {
+    font-size: 44px !important;
+}
+
+[data-testid="stMetricLabel"] p {
+    font-size: 16px !important;
+}
+
+[data-testid="stCaptionContainer"] p {
+    font-size: 15px !important;
+    line-height: 1.5;
+}
+
+[data-testid="stRadio"] label {
+    font-size: 16px !important;
+}
+
+[data-testid="stExpander"] summary,
+[data-testid="stExpander"] .streamlit-expanderHeader p {
+    font-size: 17px !important;
+}
+
+[data-testid="stAlert"] div {
+    font-size: 16px !important;
+}
+
+[data-testid="stMarkdownContainer"] p,
+[data-testid="stMarkdownContainer"] li {
+    font-size: 16px !important;
+    line-height: 1.5;
+}
+
+[data-testid="stMetricValue"] [data-testid="stMarkdownContainer"] p {
+    font-size: 44px !important;
+}
+
+p.range-line {
+    font-size: 17px !important;
+    line-height: 1.4 !important;
+    margin: 0 0 12px !important;
+}
+
+p.disclaimer {
+    font-size: 14px !important;
+    color: #9AA5B1 !important;
+    margin: -6px 0 12px !important;
+}
+
+div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] [data-testid="stMetric"]) {
+    background: #161B22;
+    padding: 18px 20px 18px !important;
+    border-radius: 10px;
+    gap: 10px !important;
+}
+
+div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] [data-testid="stMetric"]) [data-testid="stMarkdownContainer"] {
+    margin-bottom: 0 !important;
+}
+
+p.tier-line {
+    font-size: 15px !important;
+    line-height: 1.6 !important;
+    margin: 0 !important;
+}
+
+.tier-pill {
+    display: inline-block;
+    padding: 1px 9px;
+    border-radius: 999px;
+    font-size: 14px !important;
+    font-weight: 600;
+    margin-right: 6px;
+}
+
+.tier-high { background: rgba(0, 204, 150, .16); color: #00CC96; }
+.tier-medium { background: rgba(255, 187, 46, .16); color: #FFBB2E; }
+.tier-low { background: rgba(255, 107, 107, .16); color: #FF6B6B; }
